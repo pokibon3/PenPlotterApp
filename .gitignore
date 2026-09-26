@@ -1,0 +1,5 @@
+.DS_Store
+backups/*
+!backups/.gitkeep
+*.new
+*.tmp
