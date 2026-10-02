@@ -488,6 +488,15 @@
             font-size: 12px;
         }
 
+        .template-setting { display: flex; gap: 8px; align-items: stretch; }
+        .template-setting .button { padding: 10px 12px; margin: 0; font-size: 12px; }
+        .template-setting .button-danger { width: auto; flex: 0 0 auto; }
+        .template-file-status {
+            margin-top: 8px; padding: 8px 10px; border-radius: 5px;
+            background: #f1f5f9; color: #475569; font-size: 11px; overflow-wrap: anywhere;
+        }
+        .template-file-status.configured { background: #ecfdf5; color: #047857; }
+
         .gcode-browser-overlay {
             position: fixed;
             inset: 0;
@@ -816,6 +825,18 @@
                 </button>
                 <div class="connection-test-result" id="connectionTestResult">未テスト</div>
             </div>
+
+            <div class="section">
+                <div class="section-title">G-codeテンプレート</div>
+                <div class="input-group">
+                    <label>用紙の隅に描画するロゴなどを設定します</label>
+                </div>
+                <div class="template-setting">
+                    <button class="button button-primary" type="button" onclick="chooseTemplateGCode()">ファイルを選択</button>
+                    <button class="button button-danger" id="deleteTemplateButton" type="button" onclick="deleteTemplateGCode()" disabled>削除</button>
+                </div>
+                <div class="template-file-status" id="templateFileStatus">テンプレートは設定されていません</div>
+            </div>
         </div>
     </div>
 
@@ -839,10 +860,13 @@
     </div>
     
     <input type="file" id="fileInput" accept=".gcode" style="display: none;">
+    <input type="file" id="templateFileInput" accept=".gcode,.gco,.g" style="display: none;">
     <input type="file" id="photoInput" accept="image/*" style="display: none;">
 
     <script>
         let drawingPaths = [];
+        let templatePaths = [];
+        let templateFilename = null;
         let currentPath = [];
         let loadedGCodeFilename = null;
         let isDrawing = false;
@@ -882,7 +906,8 @@
         const pencilModeButton = document.getElementById('pencilModeButton');
         const eraserModeButton = document.getElementById('eraserModeButton');
         // このファイルを修正するたびに更新する
-        const APP_VERSION = '1.6.0';
+        const APP_VERSION = '1.7.1';
+        const TEMPLATE_STORAGE_KEY = 'penplot.gcodeTemplate.v1';
 
         const undoButton = document.getElementById('undoButton');
         const plotButton = document.getElementById('plotButton');
@@ -901,6 +926,8 @@
         const gcodeSortDesc = document.getElementById('gcodeSortDesc');
         const gcodeFileList = document.getElementById('gcodeFileList');
         const connectionTestResult = document.getElementById('connectionTestResult');
+        const templateFileStatus = document.getElementById('templateFileStatus');
+        const deleteTemplateButton = document.getElementById('deleteTemplateButton');
         const progressOverlay = document.getElementById('progressOverlay');
         const progressTitle = document.getElementById('progressTitle');
         const progressFill = document.getElementById('progressFill');
@@ -911,6 +938,7 @@
             document.getElementById('appVersion').textContent = `v${APP_VERSION}`;
             setupCanvas();
             setupEventListeners();
+            loadStoredTemplate();
             setToolMode('pencil');
         });
         
@@ -957,6 +985,7 @@
             canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
             
             document.getElementById('fileInput').addEventListener('change', handleFileLoad);
+            document.getElementById('templateFileInput').addEventListener('change', handleTemplateFileLoad);
             bindPhotoInputListener();
             window.addEventListener('beforeunload', stopCamera);
 
@@ -1007,6 +1036,76 @@
 
         function closeSettingsScreen() {
             settingsOverlay.classList.remove('show');
+        }
+
+        async function chooseTemplateGCode() {
+            await openGCodeBrowser('template');
+        }
+
+        function handleTemplateFileLoad(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const content = String(e.target.result || '');
+                    setTemplateGCode(file.name, content);
+                } catch (error) {
+                    showStatus(`テンプレートを設定できません: ${error.message}`, 'error');
+                }
+            };
+            reader.onerror = () => showStatus('テンプレートファイルを読み込めませんでした', 'error');
+            reader.readAsText(file);
+        }
+
+        function loadStoredTemplate() {
+            try {
+                const stored = localStorage.getItem(TEMPLATE_STORAGE_KEY);
+                if (stored) {
+                    const template = JSON.parse(stored);
+                    const paths = parseGCodeLines(String(template.content || '').split('\n'));
+                    if (paths.length === 0) throw new Error('描画パスがありません');
+                    templateFilename = template.filename || 'template.gcode';
+                    templatePaths = paths;
+                }
+            } catch (error) {
+                localStorage.removeItem(TEMPLATE_STORAGE_KEY);
+                templateFilename = null;
+                templatePaths = [];
+            }
+            updateTemplateSettingDisplay();
+            redrawCanvas();
+        }
+
+        function deleteTemplateGCode() {
+            if (!templateFilename) return;
+            if (!confirm(`テンプレート「${templateFilename}」を削除しますか？`)) return;
+            localStorage.removeItem(TEMPLATE_STORAGE_KEY);
+            templateFilename = null;
+            templatePaths = [];
+            updateTemplateSettingDisplay();
+            redrawCanvas();
+            showStatus('テンプレートを削除しました', 'success');
+        }
+
+        function updateTemplateSettingDisplay() {
+            const configured = templatePaths.length > 0;
+            templateFileStatus.textContent = configured
+                ? `設定中: ${templateFilename}（${templatePaths.length}パス）`
+                : 'テンプレートは設定されていません';
+            templateFileStatus.classList.toggle('configured', configured);
+            deleteTemplateButton.disabled = !configured;
+        }
+
+        function setTemplateGCode(filename, content) {
+            const paths = parseGCodeLines(String(content || '').split('\n'));
+            if (paths.length === 0) throw new Error('描画パスがありません');
+            localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify({ filename, content }));
+            templateFilename = filename;
+            templatePaths = paths;
+            updateTemplateSettingDisplay();
+            redrawCanvas();
+            showStatus(`${filename} をテンプレートに設定しました`, 'success');
         }
         
         function handleTouch(e) {
@@ -1218,11 +1317,11 @@
         function clearCanvas() {
             if (!ensureVectorConfirmedForAction()) return;
             if (!confirm('キャンバスをクリアしますか？')) return;
-            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
             drawingPaths = [];
             gcodeLines = [];
             loadedGCodeFilename = null;
-            showStatus('キャンバスをクリアしました', 'success');
+            redrawCanvas();
+            showStatus(templatePaths.length > 0 ? 'テンプレート以外をクリアしました' : 'キャンバスをクリアしました', 'success');
         }
 
         function openProgressOverlay(title, text, width = '0%') {
@@ -2260,8 +2359,14 @@
         
         function redrawCanvas() {
             ctx.clearRect(0, 0, canvasWidth, canvasHeight);
-            
-            for (const path of drawingPaths) {
+            drawPathsOnCanvas(templatePaths, '#64748b');
+            drawPathsOnCanvas(drawingPaths, '#000000');
+        }
+
+        function drawPathsOnCanvas(paths, strokeStyle) {
+            ctx.save();
+            ctx.strokeStyle = strokeStyle;
+            for (const path of paths) {
                 if (path.length < 2) continue;
                 
                 ctx.beginPath();
@@ -2272,6 +2377,7 @@
                 }
                 ctx.stroke();
             }
+            ctx.restore();
         }
         
         function canvasToPlotterCoords(canvasX, canvasY) {
@@ -2300,7 +2406,8 @@
         }
         
         function generateGCode() {
-            if (drawingPaths.length === 0) {
+            const outputPaths = templatePaths.concat(drawingPaths);
+            if (outputPaths.length === 0) {
                 showStatus('描画データがありません', 'warning');
                 return false;
             }
@@ -2320,7 +2427,7 @@
             );
             
             // Draw paths
-            for (const path of drawingPaths) {
+            for (const path of outputPaths) {
                 if (path.length === 0) continue;
                 
                 const firstPoint = canvasToPlotterCoords(path[0].x, path[0].y);
@@ -2349,6 +2456,7 @@
         let pendingSave = null;
         let currentDirectoryRoot = null;
         let gcodeSortDirection = 'asc';
+        let gcodeBrowserMode = 'load';
 
         function createTimestampedGCodeFilename() {
             const now = new Date();
@@ -2423,8 +2531,15 @@
         
         async function loadGCode() {
             if (!ensureVectorConfirmedForAction()) return;
+            await openGCodeBrowser('load');
+        }
+
+        async function openGCodeBrowser(mode) {
             pendingSave = null;
-            gcodeBrowserTitle.textContent = 'G-codeをよみこみ';
+            gcodeBrowserMode = mode === 'template' ? 'template' : 'load';
+            gcodeBrowserTitle.textContent = gcodeBrowserMode === 'template'
+                ? 'テンプレートG-codeを選択'
+                : 'G-codeをよみこみ';
             gcodeLocalActionButton.textContent = 'この端末';
             gcodeLocalActionButton.onclick = chooseLocalGCode;
             gcodeSortControls.style.display = 'flex';
@@ -2448,7 +2563,9 @@
 
         function chooseLocalGCode() {
             closeGCodeBrowser();
-            const input = document.getElementById('fileInput');
+            const input = document.getElementById(
+                gcodeBrowserMode === 'template' ? 'templateFileInput' : 'fileInput'
+            );
             input.value = '';
             input.click();
         }
@@ -2614,6 +2731,11 @@
                 if (result.status < 200 || result.status >= 300) {
                     throw new Error(`HTTP ${result.status}`);
                 }
+                if (gcodeBrowserMode === 'template') {
+                    setTemplateGCode(getFilenameFromPath(path), result.text);
+                    closeGCodeBrowser();
+                    return;
+                }
                 parseGCodeToPaths(result.text.split('\n'));
                 loadedGCodeFilename = getFilenameFromPath(path);
                 setToolMode('pencil');
@@ -2646,7 +2768,11 @@
         }
         
         function parseGCodeToPaths(lines) {
-            drawingPaths = [];
+            drawingPaths = parseGCodeLines(lines);
+        }
+
+        function parseGCodeLines(lines) {
+            const parsedPaths = [];
             let currentPath = [];
             let penDown = false;
             let currentX = 0, currentY = 0;
@@ -2660,7 +2786,7 @@
                     if (!penDown) {
                         penDown = true;
                         if (currentPath.length > 0) {
-                            drawingPaths.push(currentPath);
+                            parsedPaths.push(currentPath);
                         }
                         currentPath = [];
                         const canvasCoords = plotterToCanvasCoords(currentX, currentY);
@@ -2673,7 +2799,7 @@
                     if (penDown) {
                         penDown = false;
                         if (currentPath.length > 0) {
-                            drawingPaths.push(currentPath);
+                            parsedPaths.push(currentPath);
                             currentPath = [];
                         }
                     }
@@ -2695,8 +2821,9 @@
             }
             
             if (currentPath.length > 0) {
-                drawingPaths.push(currentPath);
+                parsedPaths.push(currentPath);
             }
+            return parsedPaths;
         }
         
         function parseCoordinates(line) {
