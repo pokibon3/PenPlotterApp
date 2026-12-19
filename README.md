@@ -16,3 +16,10 @@ Klipper搭載ペンプロッター用の設定とWeb操作画面を管理する�
 対象端末：`192.168.1.213`（`Fraxinus0pen`）
 
 設定を変更するときは、対象ファイルの更新と同時に `CHANGELOG.md` に内容を記録してください。
+
+## 関連リポジトリ
+
+| リポジトリ | 内容 |
+| --- | --- |
+| [pochitron2](https://github.com/pokibon3/pochitron2) | カードサイズのペンプロッター。`web/penplot.html` を pochitron2 用（描ける範囲 78×50.35 mm、iPad mini の横向きの画面）に直した版が `tools/penplot.html` にある |
+| [ESP32Klipper](https://github.com/pokibon3/ESP32Klipper) | Klipper のホストを ESP32 に移植したもの。pochitron2 のファームウェア。`penplot.html` は ESP32Klipper の本体にもつながる |
