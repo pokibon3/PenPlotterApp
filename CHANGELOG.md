@@ -2,6 +2,10 @@
 
 ## 2026-12-19
 
+### pochitron2 版 penplot.html
+
+- pochitron2 のリポジトリの `tools/penplot.html` と `tools/upload_www.py` を `web/pochitron2/` に移した。使い方は README の「pochitron2 版」。
+
 ### penplot.html v1.8.0
 
 - 写真の処理を作り直した。モードは「写真・輪郭」（初期値。Canny で輪郭を取り、つながった滑らかな線にする）、「写真・濃淡」（暗いところほど斜め・逆斜め・横・縦の線を重ねて塗る）、「線画・イラスト」の 3 つ。スライダーはモードごとに変わり、長さや間隔は mm で指定する。
@@ -11,7 +15,7 @@
 - G-code は近い線から順に描き（線の向きも選ぶ）、ペンを上げて動く距離を短くした。つながる線はペンを下ろしたまま描く。
 - 「ぷろっと」で送ったファイルは、描き終わったら本体から消す（「よみこみ」で読んだファイルは残す）。
 - 本体から開いたときは、その本体に接続する。ESP32Klipper（`server.files.get_directory`、`delete_file`）にも対応。
-- pochitron2 用の版は pochitron2 のリポジトリ（`tools/penplot.html`）にある。描ける範囲が違う（Fraxinus0pen は 100×148 mm）。
+- pochitron2 用の版は `web/pochitron2/penplot.html`（2026-12-19 に pochitron2 のリポジトリから移した）。描ける範囲が違う（Fraxinus0pen は 100×148 mm）。
 
 ## 2026-10-05
 
