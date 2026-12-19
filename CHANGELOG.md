@@ -2,6 +2,10 @@
 
 ## 2026-12-19
 
+### penplot.html のタイトル
+
+- ページのタイトルを「ペンプロッタ描画アプリ - iPad版」にした（「ペンプロッター」から表記を統一）。版番号は v1.8.0 のまま。
+
 ### pochitron2 版 penplot.html
 
 - pochitron2 のリポジトリの `tools/penplot.html` と `tools/upload_www.py` を `web/pochitron2/` に移した。使い方は README の「pochitron2 版」。
