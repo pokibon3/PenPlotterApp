@@ -1,0 +1,15 @@
+[Unit]
+Description=PenPlotter concurrent Wi-Fi access point
+After=NetworkManager.service network-online.target
+Wants=NetworkManager.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/penplotter-ap start
+ExecStop=/usr/local/sbin/penplotter-ap stop
+RemainAfterExit=yes
+TimeoutStartSec=30
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

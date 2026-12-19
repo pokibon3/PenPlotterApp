@@ -1,0 +1,15 @@
+[Unit]
+Description=Turn off Klipper NeoPixels before shutdown
+After=moonraker.service klipper.service
+
+[Service]
+Type=oneshot
+Environment=MOONRAKER_URL=http://127.0.0.1:7125
+ExecStart=/bin/true
+RemainAfterExit=yes
+ExecStop=/usr/local/bin/neopixel-off
+ExecStop=/bin/sleep 1
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target

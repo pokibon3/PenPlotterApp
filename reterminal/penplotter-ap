@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+
+AP_INTERFACE="ap0"
+STA_INTERFACE="wlan0"
+CONNECTION_NAME="fraxinus0pen-ap"
+
+start_ap() {
+    attempts=0
+    while ! iw dev "$STA_INTERFACE" info >/dev/null 2>&1; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 15 ]; then
+            echo "$STA_INTERFACE is unavailable" >&2
+            exit 1
+        fi
+        sleep 1
+    done
+
+    if ! iw dev "$AP_INTERFACE" info >/dev/null 2>&1; then
+        iw dev "$STA_INTERFACE" interface add "$AP_INTERFACE" type __ap
+    fi
+
+    # NetworkManager needs a moment to attach wpa_supplicant to a newly
+    # created virtual interface. State 30 or higher means it is available.
+    attempts=0
+    while :; do
+        state=$(LC_ALL=C nmcli -g GENERAL.STATE device show "$AP_INTERFACE" 2>/dev/null | cut -d' ' -f1 || true)
+        if [ -n "$state" ] && [ "$state" -ge 30 ] 2>/dev/null; then
+            break
+        fi
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 15 ]; then
+            echo "NetworkManager did not make $AP_INTERFACE available" >&2
+            exit 1
+        fi
+        sleep 1
+    done
+
+    nmcli connection up "$CONNECTION_NAME" ifname "$AP_INTERFACE"
+}
+
+stop_ap() {
+    nmcli connection down "$CONNECTION_NAME" >/dev/null 2>&1 || true
+    iw dev "$AP_INTERFACE" del >/dev/null 2>&1 || true
+}
+
+case "${1:-}" in
+    start) start_ap ;;
+    stop) stop_ap ;;
+    *) echo "usage: $0 {start|stop}" >&2; exit 2 ;;
+esac

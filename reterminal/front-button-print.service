@@ -1,0 +1,15 @@
+[Unit]
+Description=Start a Moonraker print from a reTerminal front button
+After=network-online.target moonraker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=/etc/default/front-button-print
+ExecStart=/usr/local/bin/front-button-print
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

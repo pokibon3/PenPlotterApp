@@ -666,6 +666,30 @@
             background: #f1f5f9;
             border-left: 3px solid #94a3b8;
         }
+        body.vector-pending .settings-panel .button:not(#vectorOkButton) {
+            filter: grayscale(1) brightness(0.55);
+            opacity: 0.5;
+            box-shadow: none;
+        }
+        body.vector-pending #vectorOkButton {
+            box-shadow: inset 0 0 0 3px #fff, 0 0 22px rgba(16, 185, 129, 0.75);
+            animation: vector-ok-pulse 1.4s ease-in-out infinite;
+        }
+        @keyframes vector-ok-pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+        /* 回転: labelled like the other controls, as tall as the mode select */
+        .canvas-controls .rotate-group { flex: 0 0 auto; }
+        .canvas-controls select,
+        .canvas-controls .rotate-button { height: 38px; box-sizing: border-box; }
+        .canvas-controls .rotate-button {
+            width: auto; min-width: 84px; margin: 0; padding: 0 14px;
+            flex-direction: row; gap: 6px; font-size: 14px; border-radius: 8px;
+        }
+        .canvas-controls .rotate-button .button-icon { width: 22px; height: 22px; }
+        body.vector-pending .canvas-controls .rotate-button { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4); }
+        .canvas-controls .rotate-button:disabled { filter: grayscale(1) brightness(.6); opacity: .45; }
     </style>
 </head>
 <body>
@@ -760,20 +784,30 @@
                 <div class="input-group">
                     <label>画像処理モード</label>
                     <select id="vectorModeSelect">
-                        <option value="photo">写真・輪郭</option>
-                        <option value="lineart">線画・2値化</option>
+                        <option value="photo" selected>写真・輪郭</option>
+                        <option value="hatch">写真・濃淡（線で塗る）</option>
+                        <option value="lineart">線画・イラスト</option>
                     </select>
                 </div>
+                <div class="input-group rotate-group">
+                    <label>回転</label>
+                    <button class="button button-info rotate-button" id="rotateButton" type="button"
+                            onclick="rotatePhoto()" title="写真を 90° 回す" disabled>
+                        <svg class="button-icon" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8Z"/></svg>
+                        <span id="rotateValue">0°</span>
+                    </button>
+                </div>
                 <div class="input-group">
-                    <label>Edge Sensitivity (Right=More) <span id="edgeThresholdValue">65</span></label>
+                    <label><span id="vecParam1Label">線の量</span> <span id="edgeThresholdValue">50</span></label>
                     <input type="range" class="speed-slider" id="edgeThresholdSlider"
-                           min="0" max="100" step="1" value="65">
+                           min="0" max="100" step="1" value="50">
                 </div>
                 <div class="input-group">
-                    <label>Min Path Length <span id="minPathLengthValue">18</span></label>
+                    <label><span id="vecParam2Label">短い線を省く</span> <span id="minPathLengthValue">1.5 mm</span></label>
                     <input type="range" class="speed-slider" id="minPathLengthSlider"
-                           min="6" max="120" step="2" value="18">
+                           min="5" max="60" step="1" value="15">
                 </div>
+        </div>
             </div>
         </div>
     </div>
@@ -803,9 +837,14 @@
             <div class="section">
                 <div class="section-title">スピード設定</div>
                 <div class="input-group">
-                    <label>スピード <span id="speedValue">12000</span> mm/分</label>
+                    <label>描画（ペンを下ろして描く） <span id="speedValue">12000</span> mm/分</label>
                     <input type="range" class="speed-slider" id="speedSlider"
                            min="6000" max="24000" step="3000" value="12000">
+                </div>
+                <div class="input-group">
+                    <label>移動（ペンを上げて動く） <span id="travelSpeedValue">24000</span> mm/分</label>
+                    <input type="range" class="speed-slider" id="travelSpeedSlider"
+                           min="6000" max="30000" step="3000" value="24000">
                 </div>
             </div>
 
@@ -813,7 +852,7 @@
                 <div class="section-title">Klipper設定</div>
                 <div class="input-group">
                     <label>ホスト</label>
-                    <input type="text" id="klipperHost" value="fraxinus0pen.local">
+                    <input type="text" id="klipperHost" value="192.168.4.1">
                 </div>
                 <div class="input-group">
                     <label>ポート</label>
@@ -906,7 +945,7 @@
         const pencilModeButton = document.getElementById('pencilModeButton');
         const eraserModeButton = document.getElementById('eraserModeButton');
         // このファイルを修正するたびに更新する
-        const APP_VERSION = '1.7.1';
+        const APP_VERSION = '1.8.0';
         const TEMPLATE_STORAGE_KEY = 'penplot.gcodeTemplate.v1';
 
         const undoButton = document.getElementById('undoButton');
@@ -936,6 +975,11 @@
         
         document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('appVersion').textContent = `v${APP_VERSION}`;
+            if (location.protocol.startsWith('http') && location.hostname) {
+                // served by the plotter itself: talk to the same host
+                document.getElementById('klipperHost').value = location.hostname;
+                document.getElementById('klipperPort').value = location.port || '80';
+            }
             setupCanvas();
             setupEventListeners();
             loadStoredTemplate();
@@ -957,20 +1001,26 @@
             speedSlider.addEventListener('input', function() {
                 speedValue.textContent = this.value;
             });
+            const travelSpeedSlider = document.getElementById('travelSpeedSlider');
+            const travelSpeedValue = document.getElementById('travelSpeedValue');
+            travelSpeedSlider.addEventListener('input', function() {
+                travelSpeedValue.textContent = this.value;
+            });
 
             edgeThresholdSlider.addEventListener('input', function() {
-                edgeThresholdValue.textContent = this.value;
+                showVectorParams();
                 updateCameraInfoText();
                 scheduleLowResPreviewRefresh();
             });
 
             vectorModeSelect.addEventListener('change', function() {
+                switchVectorParams();
                 updateCameraInfoText();
                 scheduleLowResPreviewRefresh();
             });
 
             minPathLengthSlider.addEventListener('input', function() {
-                minPathLengthValue.textContent = this.value;
+                showVectorParams();
                 updateCameraInfoText();
                 scheduleLowResPreviewRefresh();
             });
@@ -1022,6 +1072,11 @@
                 if (button) button.disabled = locked;
             }
             if (vectorOkButton) vectorOkButton.disabled = !locked;
+            // photo mode: only かくてい stands out
+            document.body.classList.toggle('vector-pending', locked);
+            // rotation: only while a photo is being previewed (before かくてい)
+            const rotateButton = document.getElementById('rotateButton');
+            if (rotateButton) rotateButton.disabled = !(locked && activeVectorSource === 'photo' && photoSourceImage);
         }
 
         function ensureVectorConfirmedForAction() {
@@ -1408,6 +1463,8 @@
                 if (ok) {
                     updateProgressOverlay('確定完了', '100%');
                     isLowResPreviewActive = false;
+                    photoSourceImage = null;
+                    activeVectorSource = 'none';
                     updateActionLockState();
                     showStatus('高解像度で確定しました', 'success');
                     setTimeout(closeProgressOverlay, 450);
@@ -1439,6 +1496,8 @@
 
                 const image = await loadImageFromFile(file);
                 photoSourceImage = image;
+                photoRotation = 0;
+                document.getElementById('rotateValue').textContent = '0°';
                 activeVectorSource = 'photo';
                 isLowResPreviewActive = true;
                 updateActionLockState();
@@ -1707,155 +1766,350 @@
             }
         }
 
-        function extractVectorPathsFromCameraFrame(options = {}, sourceElement = cameraPreview, sourceWArg = null, sourceHArg = null) {
-            const levelOverride = Number.isFinite(options.levelOverride) ? options.levelOverride : null;
-            const minPointsOverride = Number.isFinite(options.minPointsOverride) ? options.minPointsOverride : null;
-            const useThinning = options.useThinning !== false;
-            const fitMode = options.fitMode === 'contain' ? 'contain' : 'cover';
-            const downscale = Number.isFinite(options.downscale)
-                ? Math.max(0.2, Math.min(1, options.downscale))
-                : 1;
-            const maxWidthOption = Number.isFinite(options.maxWidth)
-                ? Math.max(minVectorWidthPx, Math.floor(options.maxWidth))
-                : null;
+        // ---- Photo to pen lines ---------------------------------------------
+        // The picture is drawn into a work canvas the size of the drawing
+        // canvas (times R), so lengths can be given in mm on the card:
+        //   hatch   濃淡: darker areas get more layers of hatching (45, 135,
+        //           0, 90 deg); runs on neighbouring lines are joined in a
+        //           zig-zag where the joint stays in the dark, so the pen
+        //           lifts less.  Strong outlines are added on top.
+        //   photo   輪郭: Canny (Gaussian blur, Sobel, non-maximum
+        //           suppression, hysteresis); edges traced into polylines
+        //           that end at junctions, smoothed and simplified.
+        //   lineart 線画: adaptive threshold, thinning, traced the same way.
+        const MM_PER_CANVAS_PX = 100.0 / canvasWidth;   // BED.width (Fraxinus0pen)
 
-            const sourceW = sourceWArg || cameraPreview.videoWidth || 1280;
-            const sourceH = sourceHArg || cameraPreview.videoHeight || 720;
-            const scaledW = Math.round(sourceW * downscale);
-            const capW = maxWidthOption ? Math.min(sourceW, maxWidthOption) : sourceW;
-            const targetW = Math.max(minVectorWidthPx, Math.min(capW, scaledW));
-            const targetH = Math.max(1, Math.round((targetW * sourceH) / sourceW));
+        function extractVectorPathsFromCameraFrame(options = {}, sourceElement = cameraPreview, sourceWArg = null, sourceHArg = null) {
+            const mode = getVectorMode();
+            const live = Number.isFinite(options.downscale) || Number.isFinite(options.maxWidth);
+            const fitMode = options.fitMode === 'contain' ? 'contain' : 'cover';
+            const rawW = sourceWArg || cameraPreview.videoWidth || 1280;
+            const rawH = sourceHArg || cameraPreview.videoHeight || 720;
+            // photos can be turned 90 deg at a time (rotatePhoto)
+            const rot = sourceElement === cameraPreview ? 0 : photoRotation;
+            const quarter = rot === 90 || rot === 270;
+            const sourceW = quarter ? rawH : rawW, sourceH = quarter ? rawW : rawH;
+            const fit = fitMode === 'contain'
+                ? getContainTransform(sourceW, sourceH, canvasWidth, canvasHeight)
+                : getCoverTransform(sourceW, sourceH, canvasWidth, canvasHeight);
+
+            // work resolution: R work px per canvas px
+            const R = mode === 'hatch' ? 1 : (live ? 1 : 1.5);
+            const W = Math.round(canvasWidth * R), H = Math.round(canvasHeight * R);
             if (!vectorWorkCanvas) {
                 vectorWorkCanvas = document.createElement('canvas');
                 vectorWorkCtx = vectorWorkCanvas.getContext('2d', { willReadFrequently: true });
             }
-            vectorWorkCanvas.width = targetW;
-            vectorWorkCanvas.height = targetH;
-            const workCtx = vectorWorkCtx;
-
-            workCtx.drawImage(sourceElement, 0, 0, targetW, targetH);
-            const imageData = workCtx.getImageData(0, 0, targetW, targetH);
-            const pixels = imageData.data;
-            const pixelCount = targetW * targetH;
-            const gray = new Uint8Array(pixelCount);
-
-            for (let i = 0, p = 0; i < pixelCount; i++, p += 4) {
-                const r = pixels[p];
-                const g = pixels[p + 1];
-                const b = pixels[p + 2];
-                gray[i] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+            vectorWorkCanvas.width = W;
+            vectorWorkCanvas.height = H;
+            const wctx = vectorWorkCtx;
+            wctx.fillStyle = '#fff';
+            wctx.fillRect(0, 0, W, H);
+            const ix0 = Math.max(0, fit.offsetX * R), iy0 = Math.max(0, fit.offsetY * R);
+            const ix1 = Math.min(W, (fit.offsetX + sourceW * fit.scale) * R);
+            const iy1 = Math.min(H, (fit.offsetY + sourceH * fit.scale) * R);
+            wctx.save();
+            wctx.translate((fit.offsetX + sourceW * fit.scale / 2) * R, (fit.offsetY + sourceH * fit.scale / 2) * R);
+            wctx.rotate(rot * Math.PI / 180);
+            wctx.drawImage(sourceElement, -rawW * fit.scale * R / 2, -rawH * fit.scale * R / 2,
+                           rawW * fit.scale * R, rawH * fit.scale * R);
+            wctx.restore();
+            const px = wctx.getImageData(0, 0, W, H).data;
+            const n = W * H;
+            const gray = new Float32Array(n);
+            for (let i = 0, p = 0; i < n; i++, p += 4) {
+                gray[i] = 0.299 * px[p] + 0.587 * px[p + 1] + 0.114 * px[p + 2];
             }
+            // only the picture's own area counts (not the white bars of 'contain')
+            const rect = { x0: ix0, y0: iy0, x1: ix1, y1: iy1 };
+            stretchContrast(gray, W, rect);
 
-            normalizeGrayContrast(gray);
-            let map;
-            if (getVectorMode() === 'lineart') {
-                const binary = adaptiveDarkThreshold(gray, targetW, targetH, levelOverride);
-                const cleaned = removeIsolatedBinaryPixels(binary, targetW, targetH);
-                map = useThinning ? thinBinaryMap(cleaned, targetW, targetH, 16) : cleaned;
+            const mmPerPx = MM_PER_CANVAS_PX / R;
+            let paths;
+            if (mode === 'hatch') {
+                paths = hatchPaths(gray, W, H, rect, mmPerPx);
+            } else if (mode === 'lineart') {
+                const g8 = Uint8Array.from(gray, v => Math.max(0, Math.min(255, Math.round(v))));
+                const binary = adaptiveDarkThreshold(g8, W, H, getVectorParam1());
+                const cleaned = removeIsolatedBinaryPixels(binary, W, H);
+                const thin = thinBinaryMap(cleaned, W, H, 30);
+                paths = traceSkeleton(thin, W, H, rect, mmPerPx, getVectorParam2() / 10);
             } else {
-                const smoothedSmall = boxBlurGray(gray, targetW, targetH, 2);
-                const smoothedLarge = boxBlurGray(gray, targetW, targetH, 4);
-                const gradient = new Float32Array(pixelCount);
-                for (let y = 1; y < targetH - 1; y++) {
-                    for (let x = 1; x < targetW - 1; x++) {
-                        const i = y * targetW + x;
-                        const gSmall = sobelMagnitude(smoothedSmall, targetW, i);
-                        const gLarge = sobelMagnitude(smoothedLarge, targetW, i);
-                        gradient[i] = gSmall * 0.85 + gLarge * 0.35;
-                    }
-                }
-
-                const highThreshold = computeEdgeThreshold(gradient, levelOverride);
-                const lowThreshold = highThreshold * 0.68;
-                const strong = new Uint8Array(pixelCount);
-                const weak = new Uint8Array(pixelCount);
-                for (let y = 1; y < targetH - 1; y++) {
-                    for (let x = 1; x < targetW - 1; x++) {
-                        const i = y * targetW + x;
-                        const g = gradient[i];
-                        if (g >= highThreshold) {
-                            strong[i] = 1;
-                            weak[i] = 1;
-                        } else if (g >= lowThreshold) {
-                            weak[i] = 1;
-                        }
-                    }
-                }
-
-                const edge = traceHysteresisEdges(strong, weak, targetW, targetH);
-                map = useThinning ? thinEdgeMap(edge, gradient, targetW, targetH) : edge;
+                const edges = cannyEdges(gray, W, H, rect, getVectorParam1());
+                paths = traceSkeleton(edges, W, H, rect, mmPerPx, getVectorParam2() / 10);
             }
+            // work px -> canvas px
+            const out = [];
+            for (const p of paths) {
+                out.push(p.map(q => ({
+                    x: Math.max(0, Math.min(canvasWidth, q.x / R)),
+                    y: Math.max(0, Math.min(canvasHeight, q.y / R))
+                })));
+            }
+            return out;
+        }
 
-            const visited = new Uint8Array(pixelCount);
-            const directions = [
-                [1, 0], [1, 1], [0, 1], [-1, 1],
-                [-1, 0], [-1, -1], [0, -1], [1, -1]
-            ];
+        // 2..98 % of the picture's grey levels to 0..255, then a little local
+        // contrast (unsharp mask) so faces and small parts keep their shape
+        function stretchContrast(gray, W, rect) {
+            const sample = [];
+            for (let y = Math.ceil(rect.y0); y < rect.y1; y += 3)
+                for (let x = Math.ceil(rect.x0); x < rect.x1; x += 3) sample.push(gray[y * W + x]);
+            if (!sample.length) return;
+            sample.sort((a, b) => a - b);
+            const lo = sample[Math.floor(sample.length * 0.02)], hi = sample[Math.floor(sample.length * 0.98)];
+            const k = 255 / Math.max(1, hi - lo);
+            const H = gray.length / W;
+            const blur = gaussianBlur(gray, W, H, 6);
+            for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+                const i = y * W + x;
+                if (x < rect.x0 || x >= rect.x1 || y < rect.y0 || y >= rect.y1) { gray[i] = 255; continue; }
+                let v = (gray[i] - lo) * k;
+                v += 0.5 * (v - (blur[i] - lo) * k);
+                gray[i] = Math.max(0, Math.min(255, v));
+            }
+        }
 
-            const outputPaths = [];
-            const minPathSetting = minPointsOverride ?? getMinPathLength();
-            const minPathPx = minPathSetting * 4.5;
-            const maxPoints = 1200;
-            const transform = fitMode === 'contain'
-                ? getContainTransform(targetW, targetH, canvasWidth, canvasHeight)
-                : getCoverTransform(targetW, targetH, canvasWidth, canvasHeight);
-
-            for (let y = 1; y < targetH - 1; y++) {
-                for (let x = 1; x < targetW - 1; x++) {
-                    const startIndex = y * targetW + x;
-                    if (!map[startIndex] || visited[startIndex]) continue;
-
-                    const traced = [];
-                    let cx = x;
-                    let cy = y;
-                    let prevDir = 0;
-
-                    for (let step = 0; step < maxPoints; step++) {
-                        const currentIndex = cy * targetW + cx;
-                        if (visited[currentIndex]) break;
-                        visited[currentIndex] = 1;
-
-                        traced.push({
-                            x: Math.max(0, Math.min(canvasWidth, cx * transform.scale + transform.offsetX)),
-                            y: Math.max(0, Math.min(canvasHeight, cy * transform.scale + transform.offsetY))
-                        });
-
-                        let moved = false;
-                        for (let k = 0; k < 8; k++) {
-                            const dir = (prevDir + 6 + k) % 8;
-                            const nx = cx + directions[dir][0];
-                            const ny = cy + directions[dir][1];
-                            if (nx < 1 || ny < 1 || nx >= targetW - 1 || ny >= targetH - 1) continue;
-
-                            const ni = ny * targetW + nx;
-                            if (!map[ni] || visited[ni]) continue;
-
-                            cx = nx;
-                            cy = ny;
-                            prevDir = dir;
-                            moved = true;
-                            break;
-                        }
-
-                        if (!moved) break;
-                    }
-
-                    if (traced.length >= 2) {
-                        const simplified = simplifyPath(traced, 2.2);
-                        if (getPolylineLength(simplified) >= minPathPx) {
-                            outputPaths.push(simplified);
-                        }
-                    }
+        // Gaussian blur, approximated by three box blurs
+        function gaussianBlur(src, W, H, sigma) {
+            let a = Float32Array.from(src), b = new Float32Array(src.length);
+            const r = Math.max(1, Math.round(Math.sqrt(12 * sigma * sigma / 3 + 1) / 2));
+            for (let pass = 0; pass < 3; pass++) {
+                boxH(a, b, W, H, r); boxV(b, a, W, H, r);
+            }
+            return a;
+        }
+        function boxH(s, d, W, H, r) {
+            for (let y = 0; y < H; y++) {
+                const o = y * W; let acc = 0;
+                for (let x = -r; x <= r; x++) acc += s[o + Math.min(W - 1, Math.max(0, x))];
+                for (let x = 0; x < W; x++) {
+                    d[o + x] = acc / (2 * r + 1);
+                    acc += s[o + Math.min(W - 1, x + r + 1)] - s[o + Math.max(0, x - r)];
                 }
             }
-
-            outputPaths.sort((a, b) => b.length - a.length);
-            const deduped = suppressDuplicatePaths(outputPaths);
-            const merged = suppressNearbyParallelPaths(deduped);
-            if (merged.length === 0 && deduped.length > 0) {
-                return deduped.slice(0, 180);
+        }
+        function boxV(s, d, W, H, r) {
+            for (let x = 0; x < W; x++) {
+                let acc = 0;
+                for (let y = -r; y <= r; y++) acc += s[Math.min(H - 1, Math.max(0, y)) * W + x];
+                for (let y = 0; y < H; y++) {
+                    d[y * W + x] = acc / (2 * r + 1);
+                    acc += s[Math.min(H - 1, y + r + 1) * W + x] - s[Math.max(0, y - r) * W + x];
+                }
             }
-            return merged.slice(0, 180);
+        }
+
+        // Canny edges (1 px wide) inside rect; level 0..100: more = weaker edges too
+        function cannyEdges(gray, W, H, rect, level) {
+            const g = gaussianBlur(gray, W, H, 1.6);
+            const mag = new Float32Array(W * H), dir = new Uint8Array(W * H);
+            for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+                const i = y * W + x;
+                const gx = (g[i - W + 1] + 2 * g[i + 1] + g[i + W + 1]) - (g[i - W - 1] + 2 * g[i - 1] + g[i + W - 1]);
+                const gy = (g[i + W - 1] + 2 * g[i + W] + g[i + W + 1]) - (g[i - W - 1] + 2 * g[i - W] + g[i - W + 1]);
+                mag[i] = Math.hypot(gx, gy);
+                const a = (Math.atan2(gy, gx) * 180 / Math.PI + 180) % 180;
+                dir[i] = a < 22.5 || a >= 157.5 ? 0 : a < 67.5 ? 1 : a < 112.5 ? 2 : 3;
+            }
+            const inner = (x, y) => x >= rect.x0 + 3 && x < rect.x1 - 3 && y >= rect.y0 + 3 && y < rect.y1 - 3;
+            const nms = new Float32Array(W * H);
+            const off = [[1, 0], [1, 1], [0, 1], [-1, 1]];
+            const samples = [];
+            for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+                if (!inner(x, y)) continue;
+                const i = y * W + x, m = mag[i];
+                if (m < 4) continue;
+                const [dx, dy] = off[dir[i]];
+                if (m >= mag[i + dy * W + dx] && m > mag[i - dy * W - dx]) {
+                    nms[i] = m; samples.push(m);
+                }
+            }
+            const out = new Uint8Array(W * H);
+            if (!samples.length) return out;
+            samples.sort((a, b) => a - b);
+            // level 50: the strongest 30 % of the edge pixels seed the edges
+            const hiQ = 0.92 - level / 100 * 0.45;
+            const hiT = samples[Math.min(samples.length - 1, Math.floor(samples.length * hiQ))];
+            const loT = hiT * 0.45;
+            const stack = [];
+            for (let i = 0; i < W * H; i++) if (nms[i] >= hiT) { out[i] = 1; stack.push(i); }
+            while (stack.length) {
+                const i = stack.pop();
+                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                    const j = i + dy * W + dx;
+                    if (!out[j] && nms[j] >= loT) { out[j] = 1; stack.push(j); }
+                }
+            }
+            return out;
+        }
+
+        // Trace a 1-px skeleton into polylines: from end points first, then
+        // the loops; a polyline ends at a junction.  Smoothed, simplified,
+        // and those shorter than minMm left out.
+        function traceSkeleton(map, W, H, rect, mmPerPx, minMm) {
+            const N8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+            map = thinBinaryMap(map, W, H, 8);        // 1 px wide, no stair corners
+            // deg: the branches at a pixel = 0 -> 1 changes round its 8 neighbours
+            // (1: an end, 2: on a line, 3 or more: a junction)
+            const deg = new Uint8Array(W * H);
+            for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+                const i = y * W + x;
+                if (!map[i]) continue;
+                let c = 0, n = 0;
+                for (let k = 0; k < 8; k++) {
+                    const a = map[i + N8[k][1] * W + N8[k][0]], b = map[i + N8[(k + 1) % 8][1] * W + N8[(k + 1) % 8][0]];
+                    if (!a && b) c++;
+                    n += a;
+                }
+                deg[i] = n === 0 ? 0 : (c === 0 ? 2 : c);
+            }
+            const used = new Uint8Array(W * H);   // pixels already on a polyline
+            const paths = [];
+            const follow = (start) => {
+                const pts = [];
+                let i = start, prev = -1;
+                while (true) {
+                    used[i] = 1;
+                    pts.push({ x: i % W, y: (i / W) | 0 });
+                    if (prev >= 0 && deg[i] > 2) break;            // a junction ends it
+                    let next = -1;
+                    // 4-neighbours before diagonals: smoother, fewer stray branches
+                    for (const k of [0, 2, 4, 6, 1, 3, 5, 7]) {
+                        const j = i + N8[k][1] * W + N8[k][0];
+                        if (map[j] && !used[j]) { next = j; break; }
+                    }
+                    if (next < 0) {
+                        // close a loop back to the start
+                        if (pts.length > 2) {
+                            const sx = start % W, sy = (start / W) | 0, cx = i % W, cy = (i / W) | 0;
+                            if (Math.abs(sx - cx) <= 1 && Math.abs(sy - cy) <= 1) pts.push({ x: sx, y: sy });
+                        }
+                        break;
+                    }
+                    prev = i; i = next;
+                }
+                return pts;
+            };
+            const minPx = minMm / mmPerPx;
+            const keep = (pts) => {
+                if (pts.length < 2) return;
+                const sm = smoothPolyline(pts, 2);
+                if (getPolylineLength(sm) < minPx) return;
+                paths.push(simplifyPath(sm, 0.6));
+            };
+            // end points, and the branches leaving junctions
+            for (let i = 0; i < W * H; i++) if (map[i] && !used[i] && deg[i] === 1) keep(follow(i));
+            for (let i = 0; i < W * H; i++) {
+                if (!map[i] || deg[i] <= 2) continue;
+                used[i] = 1;
+                for (const [dx, dy] of N8) {
+                    const j = i + dy * W + dx;
+                    if (map[j] && !used[j]) {
+                        const pts = follow(j);
+                        pts.unshift({ x: i % W, y: (i / W) | 0 });
+                        keep(pts);
+                    }
+                }
+            }
+            for (let i = 0; i < W * H; i++) if (map[i] && !used[i]) keep(follow(i));   // loops
+            return joinPolylines(paths, 1.5);
+        }
+
+        function smoothPolyline(pts, r) {
+            if (pts.length < 2 * r + 2) return pts;
+            const out = [pts[0]];
+            for (let i = 1; i < pts.length - 1; i++) {
+                let sx = 0, sy = 0, c = 0;
+                for (let k = Math.max(0, i - r); k <= Math.min(pts.length - 1, i + r); k++) { sx += pts[k].x; sy += pts[k].y; c++; }
+                out.push({ x: sx / c, y: sy / c });
+            }
+            out.push(pts[pts.length - 1]);
+            return out;
+        }
+
+        // join polylines whose ends meet (within tol px), longest first
+        function joinPolylines(paths, tol) {
+            paths.sort((a, b) => b.length - a.length);
+            const t2 = tol * tol;
+            const d2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+            const out = [];
+            const alive = paths.map(() => true);
+            for (let i = 0; i < paths.length; i++) {
+                if (!alive[i]) continue;
+                let p = paths[i]; alive[i] = false;
+                let grown = true;
+                while (grown) {
+                    grown = false;
+                    for (let j = 0; j < paths.length; j++) {
+                        if (!alive[j]) continue;
+                        const q = paths[j], e = p[p.length - 1], s = p[0];
+                        if (d2(e, q[0]) <= t2) p = p.concat(q.slice(1));
+                        else if (d2(e, q[q.length - 1]) <= t2) p = p.concat(q.slice(0, -1).reverse());
+                        else if (d2(s, q[q.length - 1]) <= t2) p = q.concat(p.slice(1));
+                        else if (d2(s, q[0]) <= t2) p = q.slice().reverse().concat(p.slice(1));
+                        else continue;
+                        alive[j] = false; grown = true;
+                    }
+                }
+                out.push(p);
+            }
+            return out;
+        }
+
+        // Hatching by darkness.  Param 1 (濃さ 0..100) shifts the levels,
+        // param 2 is the spacing of the lines in 0.1 mm.
+        function hatchPaths(gray, W, H, rect, mmPerPx) {
+            const spacing = Math.max(0.4, getVectorParam2() / 10) / mmPerPx;   // px
+            const g = gaussianBlur(gray, W, H, Math.max(1, spacing * 0.35));
+            const shift = (getVectorParam1() - 50) / 100 * 0.3;
+            // darkness thresholds of the four layers
+            const levels = [0.30, 0.50, 0.68, 0.84].map(t => Math.min(0.97, Math.max(0.03, t - shift)));
+            const angles = [45, 135, 0, 90];
+            const dark = (x, y) => {
+                const xi = x | 0, yi = y | 0;
+                if (xi < rect.x0 || xi >= rect.x1 || yi < rect.y0 || yi >= rect.y1) return 0;
+                return 1 - g[yi * W + xi] / 255;
+            };
+            const minRun = 0.6 / mmPerPx, step = 0.5;
+            const paths = [];
+            angles.forEach((deg, li) => {
+                const t = levels[li], a = deg * Math.PI / 180;
+                const ux = Math.cos(a), uy = Math.sin(a);       // along the line
+                const vx = -uy, vy = ux;                           // across
+                // lines cover the picture's rectangle
+                const cs = [[rect.x0, rect.y0], [rect.x1, rect.y0], [rect.x0, rect.y1], [rect.x1, rect.y1]];
+                const vs = cs.map(([x, y]) => x * vx + y * vy), us = cs.map(([x, y]) => x * ux + y * uy);
+                const v0 = Math.min(...vs), v1 = Math.max(...vs), u0 = Math.min(...us), u1 = Math.max(...us);
+                // offset each layer by a fraction of the spacing
+                let lineNo = 0, last = null;
+                for (let v = v0 + spacing * (0.5 + li * 0.25); v < v1; v += spacing, lineNo++) {
+                    const runs = [];
+                    let run = null;
+                    for (let u = u0; u <= u1; u += step) {
+                        const x = u * ux + v * vx, y = u * uy + v * vy;
+                        if (dark(x, y) > t) {
+                            if (!run) run = [{ x, y }, { x, y }]; else run[1] = { x, y };
+                        } else if (run) { runs.push(run); run = null; }
+                    }
+                    if (run) runs.push(run);
+                    const good = runs.filter(r => Math.hypot(r[1].x - r[0].x, r[1].y - r[0].y) >= minRun);
+                    if (lineNo % 2) { good.reverse(); good.forEach(r => r.reverse()); }   // serpentine
+                    for (const r of good) {
+                        // zig-zag: join to the previous run if the joint is short and dark
+                        if (last && Math.hypot(r[0].x - last.x, r[0].y - last.y) <= spacing * 1.6) {
+                            const mx = (r[0].x + last.x) / 2, my = (r[0].y + last.y) / 2;
+                            if (dark(mx, my) > t) { paths[paths.length - 1].push(r[0], r[1]); last = r[1]; continue; }
+                        }
+                        paths.push([r[0], r[1]]);
+                        last = r[1];
+                    }
+                }
+            });
+            // strong outlines on top, so shapes stay clear
+            const edges = cannyEdges(gray, W, H, rect, 25);
+            for (const p of traceSkeleton(edges, W, H, rect, mmPerPx, 3)) paths.push(p);
+            return paths;
         }
 
         function thinEdgeMap(edge, gradient, width, height) {
@@ -2255,7 +2509,48 @@
         }
 
         function getVectorMode() {
-            return vectorModeSelect && vectorModeSelect.value === 'lineart' ? 'lineart' : 'photo';
+            const v = vectorModeSelect && vectorModeSelect.value;
+            return v === 'lineart' || v === 'hatch' ? v : 'photo';
+        }
+
+        // The two sliders mean different things in each mode
+        const VECTOR_PARAMS = {
+            hatch:   [{ label: '濃さ', min: 0, max: 100, value: 50, fmt: v => v },
+                      { label: '線の間隔', min: 5, max: 20, value: 10, fmt: v => (v / 10).toFixed(1) + ' mm' }],
+            photo:   [{ label: '線の量', min: 0, max: 100, value: 50, fmt: v => v },
+                      { label: '短い線を省く', min: 5, max: 60, value: 15, fmt: v => (v / 10).toFixed(1) + ' mm' }],
+            lineart: [{ label: '線の拾いやすさ', min: 0, max: 100, value: 50, fmt: v => v },
+                      { label: '短い線を省く', min: 5, max: 60, value: 10, fmt: v => (v / 10).toFixed(1) + ' mm' }]
+        };
+        let vectorParamMode = 'photo';
+        let photoRotation = 0;      // degrees clockwise: 0, 90, 180, 270
+        function rotatePhoto() {
+            // only the photo now in preview; once confirmed the lines are the
+            // drawing (it may have been changed or cleared) and stay as they are
+            if (!(activeVectorSource === 'photo' && isLowResPreviewActive && photoSourceImage)) return;
+            photoRotation = (photoRotation + 90) % 360;
+            document.getElementById('rotateValue').textContent = `${photoRotation}°`;
+            scheduleLowResPreviewRefresh();
+        }
+        function getVectorParam1() { return parseInt(edgeThresholdSlider.value, 10) || 0; }
+        function getVectorParam2() { return parseInt(minPathLengthSlider.value, 10) || 1; }
+        function showVectorParams() {
+            const ps = VECTOR_PARAMS[getVectorMode()];
+            document.getElementById('vecParam1Label').textContent = ps[0].label;
+            document.getElementById('vecParam2Label').textContent = ps[1].label;
+            edgeThresholdValue.textContent = ps[0].fmt(getVectorParam1());
+            minPathLengthValue.textContent = ps[1].fmt(getVectorParam2());
+        }
+        function switchVectorParams() {
+            // keep each mode's own slider values
+            const old = VECTOR_PARAMS[vectorParamMode];
+            old[0].value = getVectorParam1(); old[1].value = getVectorParam2();
+            vectorParamMode = getVectorMode();
+            const ps = VECTOR_PARAMS[vectorParamMode];
+            for (const [slider, q] of [[edgeThresholdSlider, ps[0]], [minPathLengthSlider, ps[1]]]) {
+                slider.min = q.min; slider.max = q.max; slider.value = q.value;
+            }
+            showVectorParams();
         }
 
         function getMinPathLength() {
@@ -2289,7 +2584,7 @@
             const lens = cameraFacingMode === 'environment' ? 'アウト' : 'イン';
             const edge = getEdgeLevel();
             const minPath = getMinPathLength();
-            const mode = getVectorMode() === 'lineart' ? '線画・2値化' : '写真・輪郭';
+            const mode = { hatch: '写真・濃淡', photo: '写真・輪郭', lineart: '線画' }[getVectorMode()];
             cameraInfo.textContent = `カメラ ${lens}: ${w}×${h} | ${mode} | ベクトル: ${getVectorizeSizeText()} | 感度 ${edge} | 最小 ${minPath}`;
         }
 
@@ -2380,31 +2675,87 @@
             ctx.restore();
         }
         
+        // Fraxinus0pen's drawing area: X 0..100, Y 0..148 mm (the canvas is
+        // 560 x 840).  pochitron2 has its own copy of this app with its card.
+        const BED = { x0: 0, y0: 0, width: 100, height: 148 };
+
         function canvasToPlotterCoords(canvasX, canvasY) {
-            // 100mm x 148mm bed size
-            const bedWidth = 100;
-            const bedHeight = 148;
-            
-            const plotterX = (canvasX / canvasWidth) * bedWidth;
-            const plotterY = ((canvasHeight - canvasY) / canvasHeight) * bedHeight;
+            const plotterX = BED.x0 + (canvasX / canvasWidth) * BED.width;
+            const plotterY = BED.y0 + ((canvasHeight - canvasY) / canvasHeight) * BED.height;
             
             return {
-                x: Math.max(0, Math.min(plotterX, bedWidth)),
-                y: Math.max(0, Math.min(plotterY, bedHeight))
+                x: Math.max(BED.x0, Math.min(plotterX, BED.x0 + BED.width)),
+                y: Math.max(BED.y0, Math.min(plotterY, BED.y0 + BED.height))
             };
         }
         
         function plotterToCanvasCoords(plotterX, plotterY) {
-            // 100mm x 148mm bed size
-            const bedWidth = 100;
-            const bedHeight = 148;
-            
-            const canvasX = (plotterX / bedWidth) * canvasWidth;
-            const canvasY = canvasHeight - (plotterY / bedHeight) * canvasHeight;
+            const canvasX = ((plotterX - BED.x0) / BED.width) * canvasWidth;
+            const canvasY = canvasHeight - ((plotterY - BED.y0) / BED.height) * canvasHeight;
             
             return { x: canvasX, y: canvasY };
         }
         
+        // Pen paths for the G-code: plotter mm, points closer than
+        // PEN_MIN_STEP_MM dropped, then ordered nearest-first (each path may
+        // be drawn either way round) so the pen-up travel stays short.
+        const PEN_MIN_STEP_MM = 0.05;
+        const PEN_JOIN_MM = 0.15;   // closer than this: no pen lift between lines
+        function planPenPaths(canvasPaths) {
+            const items = [];
+            for (const cp of canvasPaths) {
+                if (!cp || cp.length === 0) continue;
+                const pts = [];
+                for (const q of cp) {
+                    const m = canvasToPlotterCoords(q.x, q.y);
+                    const last = pts[pts.length - 1];
+                    if (!last || Math.hypot(m.x - last.x, m.y - last.y) >= PEN_MIN_STEP_MM) pts.push(m);
+                }
+                const lastIn = canvasToPlotterCoords(cp[cp.length - 1].x, cp[cp.length - 1].y);
+                const tail = pts[pts.length - 1];
+                if (pts.length > 1 && (tail.x !== lastIn.x || tail.y !== lastIn.y)) pts[pts.length - 1] = lastIn;
+                if (pts.length === 1) pts.push({ x: pts[0].x, y: pts[0].y }); // a dot
+                const closed = pts.length > 3 && Math.hypot(pts[0].x - tail.x, pts[0].y - tail.y) <= PEN_JOIN_MM;
+                items.push({ pts, closed });
+            }
+            const used = new Uint8Array(items.length);
+            const out = [];
+            let cx = BED.x0, cy = BED.y0;   // after G28 the pen is at X0 Y0 (bottom-left)
+            let travelMm = 0, drawMm = 0;
+            for (let n = 0; n < items.length; n++) {
+                let best = -1, bestD = Infinity, bestRev = false, bestRot = 0;
+                for (let i = 0; i < items.length; i++) {
+                    if (used[i]) continue;
+                    const pts = items[i].pts;
+                    if (items[i].closed) {
+                        // a loop can start at any of its points
+                        for (let k = 0; k < pts.length - 1; k++) {
+                            const d = Math.hypot(pts[k].x - cx, pts[k].y - cy);
+                            if (d < bestD) { bestD = d; best = i; bestRev = false; bestRot = k; }
+                        }
+                        continue;
+                    }
+                    const a = pts[0], b = pts[pts.length - 1];
+                    const da = Math.hypot(a.x - cx, a.y - cy), db = Math.hypot(b.x - cx, b.y - cy);
+                    if (da < bestD) { bestD = da; best = i; bestRev = false; bestRot = 0; }
+                    if (db < bestD) { bestD = db; best = i; bestRev = true; bestRot = 0; }
+                }
+                used[best] = 1;
+                let pts = items[best].pts;
+                if (items[best].closed && bestRot > 0) {
+                    const ring = pts.slice(0, -1);
+                    pts = ring.slice(bestRot).concat(ring.slice(0, bestRot), [ring[bestRot]]);
+                } else if (bestRev) {
+                    pts = pts.slice().reverse();
+                }
+                travelMm += bestD;
+                for (let k = 1; k < pts.length; k++) drawMm += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+                out.push(pts);
+                cx = pts[pts.length - 1].x; cy = pts[pts.length - 1].y;
+            }
+            return { paths: out, travelMm, drawMm };
+        }
+
         function generateGCode() {
             const outputPaths = templatePaths.concat(drawingPaths);
             if (outputPaths.length === 0) {
@@ -2413,7 +2764,8 @@
             }
             
             gcodeLines = [];
-            const speed = document.getElementById('speedSlider').value;
+            const speed = document.getElementById('speedSlider').value;               // drawing
+            const travelSpeed = document.getElementById('travelSpeedSlider').value;   // pen up
             
             // GCode header
             gcodeLines.push(
@@ -2426,23 +2778,31 @@
                 ''
             );
             
-            // Draw paths
-            for (const path of outputPaths) {
-                if (path.length === 0) continue;
-                
-                const firstPoint = canvasToPlotterCoords(path[0].x, path[0].y);
-                gcodeLines.push(`G1 X${firstPoint.x.toFixed(3)} Y${firstPoint.y.toFixed(3)} F${speed} ; Move to start`);
-                gcodeLines.push('M3 ; Pen down');
-                
-                for (let i = 1; i < path.length; i++) {
-                    const point = canvasToPlotterCoords(path[i].x, path[i].y);
-                    gcodeLines.push(`G1 X${point.x.toFixed(3)} Y${point.y.toFixed(3)} F${speed}`);
+            // Draw paths (mm, ordered to keep pen-up travel short)
+            const plan = planPenPaths(outputPaths);
+            let penDown = false, x = null, y = null;
+            const fmt = v => v.toFixed(2);
+            for (const path of plan.paths) {
+                const p0 = path[0];
+                if (penDown && Math.hypot(p0.x - x, p0.y - y) <= PEN_JOIN_MM) {
+                    // next line starts where this one ended: keep the pen down
+                    gcodeLines.push(`G1 X${fmt(p0.x)} Y${fmt(p0.y)}`);
+                } else {
+                    if (penDown) gcodeLines.push('M5');
+                    gcodeLines.push(`G0 X${fmt(p0.x)} Y${fmt(p0.y)} F${travelSpeed}`);
+                    gcodeLines.push('M3');
+                    gcodeLines.push(`G1 F${speed}`);
+                    penDown = true;
                 }
-                
-                gcodeLines.push('M5 ; Pen up');
-                gcodeLines.push('');
+                for (let i = 1; i < path.length; i++) {
+                    gcodeLines.push(`G1 X${fmt(path[i].x)} Y${fmt(path[i].y)}`);
+                }
+                x = path[path.length - 1].x; y = path[path.length - 1].y;
             }
-            
+            if (penDown) gcodeLines.push('M5');
+            gcodeLines.splice(4, 0, `; ${plan.paths.length} lines, draw ${plan.drawMm.toFixed(0)} mm, travel ${plan.travelMm.toFixed(0)} mm`);
+            gcodeLines.push('');
+
             // GCode footer
             gcodeLines.push(
                 'M5 ; Pen up',
@@ -2580,11 +2940,20 @@
 
         async function fetchGCodeDirectory(host, port, relativePath) {
             const moonrakerPath = relativePath ? `gcodes/${relativePath}` : 'gcodes';
-            const response = await fetchWithTimeout(
-                `http://${host}:${port}/server/files/directory?path=${encodeURIComponent(moonrakerPath)}&extended=true`,
+            const query = `path=${encodeURIComponent(moonrakerPath)}&extended=true`;
+            let response = await fetchWithTimeout(
+                `http://${host}:${port}/server/files/directory?${query}`,
                 { method: 'GET' },
                 CONNECTION_TIMEOUT_MS
             );
+            if (response.status === 404) {
+                // ESP32Klipper knows it as server.files.get_directory
+                response = await fetchWithTimeout(
+                    `http://${host}:${port}/server/files/get_directory?${query}`,
+                    { method: 'GET' },
+                    CONNECTION_TIMEOUT_MS
+                );
+            }
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const data = await response.json();
             return data.result || data;
@@ -2989,6 +3358,9 @@
                 updateProgressOverlay('GCodeをアップロード中...', '25%');
                 
                 const filename = loadedGCodeFilename || createTimestampedGCodeFilename();
+                // a file this app made for the plot is removed from the plotter
+                // when the plot is over; a file loaded from the plotter is kept
+                const temporary = !loadedGCodeFilename;
                 const content = gcodeLines.join('\n');
                 
                 const uploadSuccess = await uploadGCodeToSD(filename, content);
@@ -3004,6 +3376,7 @@
                 }
                 
                 updateProgressOverlay('完了', '100%');
+                if (temporary) deleteWhenPlotEnds(filename);
                 
                 setTimeout(() => {
                     closeProgressOverlay();
@@ -3036,6 +3409,55 @@
             }
         }
         
+        // Watch print_stats; when the plot of filename is over (complete,
+        // cancelled, error, or another file started), delete filename from
+        // the plotter.  Polls every 3 s while this page is open; network
+        // errors (the iPad asleep) are retried.
+        function deleteWhenPlotEnds(filename) {
+            let seenRunning = false, misses = 0;
+            const poll = async () => {
+                const host = document.getElementById('klipperHost').value;
+                const port = document.getElementById('klipperPort').value;
+                let ps = null;
+                try {
+                    const r = await fetchWithTimeout(`http://${host}:${port}/printer/objects/query?print_stats`,
+                                                     { method: 'GET' }, CONNECTION_TIMEOUT_MS);
+                    ps = (await r.json()).result.status.print_stats;
+                } catch (e) {
+                    if (++misses < 200) setTimeout(poll, 3000);
+                    return;
+                }
+                const ours = ps.filename === filename;
+                const running = ours && (ps.state === 'printing' || ps.state === 'paused');
+                if (running) seenRunning = true;
+                const over = (ours && ['complete', 'cancelled', 'error'].includes(ps.state))
+                             || (seenRunning && !running);
+                if (!over) { setTimeout(poll, 3000); return; }
+                if (await deleteServerGCode(filename)) {
+                    showStatus(`${filename} を本体から削除しました`, 'success');
+                }
+            };
+            setTimeout(poll, 3000);
+        }
+
+        async function deleteServerGCode(filename) {
+            const host = document.getElementById('klipperHost').value;
+            const port = document.getElementById('klipperPort').value;
+            try {
+                // Moonraker: DELETE /server/files/gcodes/<file>
+                let r = await fetchWithTimeout(`http://${host}:${port}/server/files/gcodes/${encodeGCodePath(filename)}`,
+                                               { method: 'DELETE' }, CONNECTION_TIMEOUT_MS);
+                if (r.status === 404 || r.status === 405) {
+                    // ESP32Klipper: server.files.delete_file
+                    r = await fetchWithTimeout(`http://${host}:${port}/server/files/delete_file?path=${encodeURIComponent('gcodes/' + filename)}`,
+                                               { method: 'POST' }, CONNECTION_TIMEOUT_MS);
+                }
+                return r.ok;
+            } catch (e) {
+                return false;
+            }
+        }
+
         async function startPrintJob(filename) {
             const host = document.getElementById('klipperHost').value;
             const port = document.getElementById('klipperPort').value;
