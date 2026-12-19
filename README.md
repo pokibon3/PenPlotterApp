@@ -17,6 +17,24 @@ Klipper搭載ペンプロッター用の設定とWeb操作画面を管理する�
 
 設定を変更するときは、対象ファイルの更新と同時に `CHANGELOG.md` に内容を記録してください。
 
+## pochitron2 版
+
+[pochitron2](https://github.com/pokibon3/pochitron2) の [tools/penplot.html](https://github.com/pokibon3/pochitron2/blob/main/tools/penplot.html) は、`web/penplot.html` を pochitron2 用に直したものです。iPad の Safari で絵を描いて、そのまま pochitron2 に描かせます。描ける範囲は 78×50.35 mm で、画面は iPad mini 6 の横向きに合わせています。
+
+- えんぴつ・けしごむ・やりなおしで描き、「ぷろっと」で本体に送って描かせる。描き終わったら、送ったファイルは本体から消す
+- 「しゃしん」で写真を線にする。モードは 写真・輪郭（初期値）、写真・濃淡（線を重ねて塗る）、線画・イラストの 3 つ。「回転」で写真を 90° ずつ回せる
+- 「ほぞん」「よみこみ」で本体の G-code を読み書きする。名刺の G-code を下絵（テンプレート）にもできる
+- 「せってい」で描画と移動の速度（既定 6000 / 9000 mm/分）を変える
+
+本体（[ESP32Klipper](https://github.com/pokibon3/ESP32Klipper)）に置いて、本体から開きます。ストレージのほかのファイル（G-code、printer.cfg、設定）は変わりません（ESP32Klipper のファイル API の `www` ルートを使う）。pochitron2 のリポジトリのルートで、次のどちらかを実行します。
+
+```sh
+python3 tools/upload_www.py                       # 本体のアクセスポイント（192.168.4.1）につないでいるとき
+python3 tools/upload_www.py --host <本体の IP>     # 家の WiFi などで本体の IP がわかっているとき
+```
+
+iPad の Safari で `http://192.168.4.1/penplot.html`（または `http://<本体の IP>/penplot.html`）を開きます。
+
 ## 関連リポジトリ
 
 | リポジトリ | 内容 |
