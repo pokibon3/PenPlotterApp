@@ -1,10 +1,10 @@
 # PenPlotter
 
-Klipper搭載ペンプロッター用の設定とWeb操作画面を管理するプロジェクトです。
+Klipper搭載ペンプロッタ用の設定とWeb操作画面を管理するプロジェクトです。
 
 ## 内容
 
-- `web/penplot.html` — ペンプロッター操作画面（v1.8.0）
+- `web/penplot.html` — ペンプロッタ操作画面（v1.8.0）
 - `web/pochitron2/` — pochitron2 用の操作画面 `penplot.html` と、それを本体に置く `upload_www.py`（下の「pochitron2 版」）
 - `klipper/printer.cfg` — Klipper設定（2026.09.26 rev4）
 - `reterminal/` — 前面ボタン印刷、NeoPixel消灯、Wi-Fi APのサービス
@@ -40,5 +40,5 @@ iPad の Safari で `http://192.168.4.1/penplot.html`（または `http://<本�
 
 | リポジトリ | 内容 |
 | --- | --- |
-| [pochitron2](https://github.com/pokibon3/pochitron2) | カードサイズのペンプロッター。`web/penplot.html` を pochitron2 用（描ける範囲 78×50.35 mm、iPad mini の横向きの画面）に直した版は、このリポジトリの `web/pochitron2/` にある |
+| [pochitron2](https://github.com/pokibon3/pochitron2) | カードサイズのペンプロッタ。`web/penplot.html` を pochitron2 用（描ける範囲 78×50.35 mm、iPad mini の横向きの画面）に直した版は、このリポジトリの `web/pochitron2/` にある |
 | [ESP32Klipper](https://github.com/pokibon3/ESP32Klipper) | Klipper のホストを ESP32 に移植したもの。pochitron2 のファームウェア。`penplot.html` は ESP32Klipper の本体にもつながる |
