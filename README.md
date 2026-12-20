@@ -20,7 +20,7 @@ Klipper搭載ペンプロッタ用の設定とWeb操作画面を管理するプ�
 
 ## pochitron2 版
 
-[web/pochitron2/penplot.html](web/pochitron2/penplot.html) は、`web/penplot.html` を [pochitron2](https://github.com/pokibon3/pochitron2) 用に直したものです。iPad の Safari で絵を描いて、そのまま pochitron2 に描かせます。描ける範囲は 78×50.35 mm で、画面は iPad mini 6 の横向きに合わせています。
+[web/pochitron2/penplot.html](web/pochitron2/penplot.html) は、`web/penplot.html` を [pochitron2](https://github.com/pokibon3/pochitron2) 用に直したものです。iPad の Safari で絵を描いて、そのまま pochitron2 に描かせます。描ける範囲は 78×54 mm（X 0.7〜78.7、Y 1.175〜55.175 mm）で、画面は iPad mini 6 の横向きに合わせています。
 
 - えんぴつ・けしごむ・やりなおしで描き、「ぷろっと」で本体に送って描かせる。描き終わったら、送ったファイルは本体から消す
 - 「しゃしん」で写真を線にする。モードは 写真・輪郭（初期値）、写真・濃淡（線を重ねて塗る）、線画・イラストの 3 つ。「回転」で写真を 90° ずつ回せる
@@ -40,5 +40,5 @@ iPad の Safari で `http://192.168.4.1/penplot.html`（または `http://<本�
 
 | リポジトリ | 内容 |
 | --- | --- |
-| [pochitron2](https://github.com/pokibon3/pochitron2) | カードサイズのペンプロッタ。`web/penplot.html` を pochitron2 用（描ける範囲 78×50.35 mm、iPad mini の横向きの画面）に直した版は、このリポジトリの `web/pochitron2/` にある |
+| [pochitron2](https://github.com/pokibon3/pochitron2) | カードサイズのペンプロッタ。`web/penplot.html` を pochitron2 用（描ける範囲 78×54 mm、iPad mini の横向きの画面）に直した版は、このリポジトリの `web/pochitron2/` にある |
 | [ESP32Klipper](https://github.com/pokibon3/ESP32Klipper) | Klipper のホストを ESP32 に移植したもの。pochitron2 のファームウェア。`penplot.html` は ESP32Klipper の本体にもつながる |

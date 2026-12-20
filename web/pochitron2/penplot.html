@@ -240,7 +240,7 @@
 
         .camera-preview {
             width: 100%;
-            aspect-ratio: 78 / 50.35;
+            aspect-ratio: 78 / 54;
             border: 2px solid #cbd5e1;
             border-radius: 6px;
             background: #0f172a;
@@ -257,7 +257,7 @@
 
         .canvas-stage {
             position: relative;
-            width: 840px;
+            width: 783px;
             height: 542px;
         }
 
@@ -668,7 +668,7 @@
         }
         /* iPad mini 6, landscape (Safari about 1133 x 670): drawing tools on the
            left, plot / files / photo / settings on the right, the canvas
-           (78 x 50.35 mm) as large as fits between them */
+           (78 x 54 mm) as large as fits between them */
         body { height: 100dvh; }
         .app-container { height: 100dvh; border-radius: 0; }
         .settings-panel.side-panel {
@@ -710,7 +710,7 @@
             overflow: hidden;
         }
         .canvas-controls {
-            width: 840px;
+            width: 783px;
             margin-top: 8px;
             padding: 6px 12px;
             display: flex;
@@ -919,7 +919,7 @@
         <div class="canvas-area">
             <div class="canvas-stage">
                 <video id="cameraPreview" class="canvas-camera-preview" autoplay muted playsinline></video>
-                <canvas id="drawingCanvas" class="drawing-canvas" width="840" height="542"></canvas>
+                <canvas id="drawingCanvas" class="drawing-canvas" width="783" height="542"></canvas>
             </div>
             <div class="canvas-controls">
                 <div class="input-group">
@@ -1121,8 +1121,8 @@
         
         const canvas = document.getElementById('drawingCanvas');
         const ctx = canvas.getContext('2d');
-        const canvasWidth = 840;
-        const canvasHeight = 542;   // pochitron2: 78 x 50.35 mm, landscape
+        const canvasWidth = 783;
+        const canvasHeight = 542;   // pochitron2: 78 x 54 mm, landscape
         const cameraPreview = document.getElementById('cameraPreview');
         const cameraInfo = document.getElementById('cameraInfo');
         const edgeThresholdSlider = document.getElementById('edgeThresholdSlider');
@@ -1133,7 +1133,7 @@
         const pencilModeButton = document.getElementById('pencilModeButton');
         const eraserModeButton = document.getElementById('eraserModeButton');
         // このファイルを修正するたびに更新する
-        const APP_VERSION = '1.7.1-pochitron2';
+        const APP_VERSION = '1.7.3-pochitron2';
         const TEMPLATE_STORAGE_KEY = 'penplot.gcodeTemplate.v1';
 
         const undoButton = document.getElementById('undoButton');
@@ -1407,7 +1407,9 @@
             if (isDrawing) {
                 isDrawing = false;
                 if (!isEraserMode && currentPath.length > 1) {
-                    drawingPaths.push([...currentPath]);
+                    const stroke = [...currentPath];
+                    stroke.hand = true;   // drawn by hand: plotted in the order drawn
+                    drawingPaths.push(stroke);
                 }
                 currentPath = [];
             }
@@ -1477,6 +1479,7 @@
                     if (hit) {
                         changed = true;
                         if (chunk.length >= 2) {
+                            if (path.hand) chunk.hand = true;
                             nextPaths.push(chunk);
                         }
                         chunk = [];
@@ -1495,6 +1498,7 @@
                 }
 
                 if (chunk.length >= 2) {
+                    if (path.hand) chunk.hand = true;
                     nextPaths.push(chunk);
                 }
             }
@@ -2863,9 +2867,9 @@
             ctx.restore();
         }
         
-        // pochitron2's drawing area (the card): X 0.7..78.7, Y 3.0..53.35 mm,
-        // as tools/card/plotlib.py
-        const BED = { x0: 0.7, y0: 3.0, width: 78.0, height: 50.35 };
+        // pochitron2's drawing area (the card): X 0.7..78.7, Y 1.175..55.175 mm
+        // (tools/card/plotlib.py's Y 3.0..53.35, widened 1.825 mm each way)
+        const BED = { x0: 0.7, y0: 1.175, width: 78.0, height: 54.0 };
 
         function canvasToPlotterCoords(canvasX, canvasY) {
             const plotterX = BED.x0 + (canvasX / canvasWidth) * BED.width;
@@ -2885,8 +2889,10 @@
         }
         
         // Pen paths for the G-code: plotter mm, points closer than
-        // PEN_MIN_STEP_MM dropped, then ordered nearest-first (each path may
-        // be drawn either way round) so the pen-up travel stays short.
+        // PEN_MIN_STEP_MM dropped.  Strokes drawn by hand (path.hand) are
+        // plotted in the order and direction they were drawn; runs of other
+        // paths (photo, template, loaded G-code) are ordered nearest-first
+        // (each may be drawn either way round) so the pen-up travel stays short.
         const PEN_MIN_STEP_MM = 0.05;
         const PEN_JOIN_MM = 0.15;   // closer than this: no pen lift between lines
         function planPenPaths(canvasPaths) {
@@ -2904,12 +2910,30 @@
                 if (pts.length > 1 && (tail.x !== lastIn.x || tail.y !== lastIn.y)) pts[pts.length - 1] = lastIn;
                 if (pts.length === 1) pts.push({ x: pts[0].x, y: pts[0].y }); // a dot
                 const closed = pts.length > 3 && Math.hypot(pts[0].x - tail.x, pts[0].y - tail.y) <= PEN_JOIN_MM;
-                items.push({ pts, closed });
+                items.push({ pts, closed, hand: !!cp.hand });
             }
-            const used = new Uint8Array(items.length);
             const out = [];
             let cx = BED.x0, cy = BED.y0 + BED.height;   // after G28 the pen is near the top-left
             let travelMm = 0, drawMm = 0;
+            const emit = pts => {
+                travelMm += Math.hypot(pts[0].x - cx, pts[0].y - cy);
+                for (let k = 1; k < pts.length; k++) drawMm += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+                out.push(pts);
+                cx = pts[pts.length - 1].x; cy = pts[pts.length - 1].y;
+            };
+            for (let i = 0; i < items.length; ) {
+                if (items[i].hand) { emit(items[i].pts); i++; continue; }
+                let j = i;
+                while (j < items.length && !items[j].hand) j++;
+                for (const pts of orderNearestFirst(items.slice(i, j), cx, cy)) emit(pts);
+                i = j;
+            }
+            return { paths: out, travelMm, drawMm };
+        }
+
+        function orderNearestFirst(items, cx, cy) {
+            const used = new Uint8Array(items.length);
+            const out = [];
             for (let n = 0; n < items.length; n++) {
                 let best = -1, bestD = Infinity, bestRev = false, bestRot = 0;
                 for (let i = 0; i < items.length; i++) {
@@ -2936,12 +2960,10 @@
                 } else if (bestRev) {
                     pts = pts.slice().reverse();
                 }
-                travelMm += bestD;
-                for (let k = 1; k < pts.length; k++) drawMm += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
                 out.push(pts);
                 cx = pts[pts.length - 1].x; cy = pts[pts.length - 1].y;
             }
-            return { paths: out, travelMm, drawMm };
+            return out;
         }
 
         function generateGCode() {
@@ -2966,7 +2988,7 @@
                 ''
             );
             
-            // Draw paths (mm, ordered to keep pen-up travel short)
+            // Draw paths (mm; hand strokes in the order drawn, the rest ordered to keep pen-up travel short)
             const plan = planPenPaths(outputPaths);
             let penDown = false, x = null, y = null;
             const fmt = v => v.toFixed(2);
