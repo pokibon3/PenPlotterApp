@@ -194,7 +194,7 @@ Macのプロジェクトディレクトリでバックアップを実行しま�
 読むため、SSH接続後にsudoパスワードを求められます。
 
 ```bash
-cd /Users/ooe/src/PenPlotter
+cd /Users/ooe/src/PenPlotterApp
 scripts/backup_reterminal.sh
 ```
 
